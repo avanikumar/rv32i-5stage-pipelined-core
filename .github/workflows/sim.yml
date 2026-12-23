@@ -1,0 +1,20 @@
+name: sim
+on: [push, pull_request]
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Icarus Verilog
+        run: sudo apt-get update && sudo apt-get install -y iverilog
+      - name: ALU test
+        run: |
+          mkdir -p sim
+          iverilog -g2012 -o sim/alu.vvp rtl/alu.sv tb/alu_tb.sv
+          vvp sim/alu.vvp | tee sim/alu.txt
+          grep -q "ALL TESTS PASSED" sim/alu.txt
+      - name: Register file test
+        run: |
+          iverilog -g2012 -o sim/regfile.vvp rtl/regfile.sv tb/regfile_tb.sv
+          vvp sim/regfile.vvp | tee sim/regfile.txt
+          grep -q "ALL TESTS PASSED" sim/regfile.txt
