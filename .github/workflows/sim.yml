@@ -18,3 +18,8 @@ jobs:
           iverilog -g2012 -o sim/regfile.vvp rtl/regfile.sv tb/regfile_tb.sv
           vvp sim/regfile.vvp | tee sim/regfile.txt
           grep -q "ALL TESTS PASSED" sim/regfile.txt
+      - name: Decoder test
+        run: |
+          iverilog -g2012 -o sim/decode.vvp rtl/immgen.sv rtl/control.sv tb/decode_tb.sv
+          vvp sim/decode.vvp | tee sim/decode.txt
+          grep -q "ALL TESTS PASSED" sim/decode.txt
