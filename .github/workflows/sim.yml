@@ -25,6 +25,6 @@ jobs:
           grep -q "ALL TESTS PASSED" sim/decode.txt
       - name: Single-cycle core test
         run: |
-          iverilog -g2012 -o sim/core.vvp rtl/alu.sv rtl/regfile.sv rtl/immgen.sv rtl/control.sv rtl/core.sv 	 	  tb/core_tb.sv
+          iverilog -g2012 -o sim/core.vvp rtl/*.sv tb/core_tb.sv
           vvp sim/core.vvp +hex=tests/prog1.hex | tee sim/core.txt
           grep -q "ALL TESTS PASSED" sim/core.txt
