@@ -33,7 +33,7 @@ module core (input clk, rst);
     always @(*) begin
         case (funct3)
             3'b000: take = (rd1 == rd2);
-            3'b001: take = (rd1 == rd2);
+            3'b001: take = (rd1 != rd2);
             3'b100: take = ($signed(rd1) <  $signed(rd2));
             3'b101: take = ($signed(rd1) >= $signed(rd2));
             3'b110: take = (rd1 <  rd2);
