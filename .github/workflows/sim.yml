@@ -1,37 +1,54 @@
-name: sim
+name: Simulation
+
 on: [push, pull_request]
+
 jobs:
-  regression:
+  test:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
       - name: Install Icarus Verilog
         run: sudo apt-get update && sudo apt-get install -y iverilog
+
+      - name: Create sim folder
+        run: mkdir -p sim
+
       - name: ALU test
         run: |
-          mkdir -p sim
           iverilog -g2012 -o sim/alu.vvp rtl/alu.sv tb/alu_tb.sv
           vvp sim/alu.vvp | tee sim/alu.txt
           grep -q "ALL TESTS PASSED" sim/alu.txt
+
       - name: Register file test
         run: |
           iverilog -g2012 -o sim/regfile.vvp rtl/regfile.sv tb/regfile_tb.sv
           vvp sim/regfile.vvp | tee sim/regfile.txt
           grep -q "ALL TESTS PASSED" sim/regfile.txt
+
       - name: Decoder test
         run: |
           iverilog -g2012 -o sim/decode.vvp rtl/immgen.sv rtl/control.sv tb/decode_tb.sv
           vvp sim/decode.vvp | tee sim/decode.txt
           grep -q "ALL TESTS PASSED" sim/decode.txt
+
       - name: Single-cycle core test
         run: |
           iverilog -g2012 -o sim/core.vvp rtl/*.sv tb/core_tb.sv
           vvp sim/core.vvp +hex=tests/prog1.hex | tee sim/core.txt
           grep -q "ALL TESTS PASSED" sim/core.txt
-            - uses: actions/setup-python@v5
+
+      - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+
       - name: Assembler tests
         run: |
           pip install pytest
           python -m pytest tests -v
+
+      - name: Assembled program on the core
+        run: |
+          python scripts/assemble.py tests/prog1.s -o sim/prog1_from_asm.hex
+          vvp sim/core.vvp +hex=sim/prog1_from_asm.hex | tee sim/core_asm.txt
+          grep -q "ALL TESTS PASSED" sim/core_asm.txt
