@@ -8,8 +8,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install Icarus Verilog
-        run: sudo apt-get update && sudo apt-get install -y iverilog
+      - name: Install tools
+        run: sudo apt-get update && sudo apt-get install -y iverilog gcc-riscv64-unknown-elf
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
 
       - name: Create sim folder
         run: mkdir -p sim
@@ -38,10 +42,6 @@ jobs:
           vvp sim/core.vvp +hex=tests/prog1.hex | tee sim/core.txt
           grep -q "ALL TESTS PASSED" sim/core.txt
 
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
       - name: Assembler and simulator tests
         run: |
           pip install pytest
@@ -62,10 +62,15 @@ jobs:
 
       - name: Load/store mutation check
         run: bash scripts/break_ldst.sh
-            - name: Bare-metal C tests
-        run: |
-          sudo apt-get install -y gcc-riscv64-unknown-elf
-          python scripts/run_c_tests.py
+
+      - name: RTL vs reference model regression
+        run: python scripts/run_random.py --seeds 200
+
+      - name: Regression bug-injection check
+        run: bash scripts/break_regress.sh
+
+      - name: Bare-metal C tests
+        run: python scripts/run_c_tests.py
 
       - name: C test bug-injection check
         run: bash scripts/break_c.sh
