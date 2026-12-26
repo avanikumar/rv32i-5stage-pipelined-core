@@ -23,7 +23,7 @@ run "A never stalls                  " "s/wire stall = ex_mem_to_reg/wire stall 
 run "B ignores rs2 of the consumer   " "s/(id_uses_rs2 \&\& ex_rd == id_rs2)/1'b0/"
 run "C ignores rs1 of the consumer   " "s/(id_uses_rs1 \&\& ex_rd == id_rs1)/1'b0/"
 run "D pc keeps running in a stall   " "s/                pc       <= ex_redirect ? ex_target : pc + 32'd4;/                pc       <= ex_redirect ? ex_target : pc + 32'd4;\n            end\n            if (stall) begin\n                pc <= pc + 32'd4;\n            end\n            if (!stall) begin/"
-run "E stalled instruction is lost   " "s/            if (stall) begin\$/            if (stall) begin id_valid <= 1'b0;/"
+run "E stalled instruction is lost   " "s/            if (stall || flush) begin\$/            if (stall || flush) begin id_valid <= 1'b0;/"
 run "F bubble keeps the load's rd    " "s/ex_valid <= 1'b0; ex_rd <= 5'd0;/ex_valid <= 1'b0;/;s/ex_reg_write <= 1'b0; ex_mem_write <= 1'b0; ex_mem_to_reg <= 1'b0;/ex_mem_write <= 1'b0; ex_mem_to_reg <= 1'b0;/"
 
 if [ $bad -eq 0 ]; then echo "ALL BUGS CAUGHT"; else echo "SOME BUGS NOT CAUGHT"; exit 1; fi

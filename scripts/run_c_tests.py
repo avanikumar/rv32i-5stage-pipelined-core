@@ -3,7 +3,7 @@
 run it on the C++ reference model and on the RTL, and check that
   1. the program reports success (a0 == 0 when it reaches the end loop), and
   2. the RTL instruction trace matches the model's, line by line.
-Usage: python3 scripts/run_c_tests.py [--rtl-dir DIR]     Needs: riscv64-unknown-elf-gcc, g++, iverilog."""
+Usage: python3 scripts/run_c_tests.py [--rtl-dir DIR] [--core single|pipe]     Needs: riscv64-unknown-elf-gcc, g++, iverilog."""
 import argparse
 import glob
 import os
@@ -38,10 +38,14 @@ def compile_to_hex(src, opt, name):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--rtl-dir", default=os.path.join(ROOT, "rtl"))
+    ap.add_argument("--core", choices=["single", "pipe"], default="single",
+                    help="single: core.sv   pipe: core_pipe.sv (the finished pipeline, no nops needed)")
     args = ap.parse_args()
 
+    pipe = args.core == "pipe"
+    vvp = os.path.join(SIM, "trace_pipe.vvp") if pipe else TRACE_VVP
     os.makedirs(OUT, exist_ok=True)
-    build(args.rtl_dir)
+    build(args.rtl_dir, "core_pipe_trace_tb.sv" if pipe else "core_trace_tb.sv", vvp)
     failed = 0
     jobs = [(src, opt) for src in sorted(glob.glob(os.path.join(ROOT, "tests", "c", "*.c")))
             for opt in ("-O0", "-O2")]
@@ -62,7 +66,7 @@ def main():
         steps = sum(1 for _ in open(model_trace))
 
         rtl_trace = os.path.join(OUT, name + ".rtl.trace")
-        run(["vvp", TRACE_VVP, f"+hex={hexf}", f"+trace={rtl_trace}"], stdout=subprocess.DEVNULL)
+        run(["vvp", vvp, f"+hex={hexf}", f"+trace={rtl_trace}"], stdout=subprocess.DEVNULL)
         err = compare(model_trace, rtl_trace)
 
         problems = []

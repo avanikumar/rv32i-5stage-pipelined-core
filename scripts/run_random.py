@@ -54,13 +54,15 @@ def main():
     ap.add_argument("--rtl-dir", default=os.path.join(ROOT, "rtl"), help="folder with the RTL to test")
     ap.add_argument("--core", choices=["single", "pipe"], default="single",
                     help="single: core.sv   pipe: core_pipe.sv (programs are padded with nops)")
-    ap.add_argument("--pad", choices=["full", "fwd", "stall"], default="full",
+    ap.add_argument("--pad", choices=["full", "fwd", "stall", "none"], default="full",
                     help="pipe only. full: 3 nops after every instruction (Step 5).  "
                          "fwd: only 1 nop after loads and 2 after branches/jumps (Step 6).  "
-                         "stall: only 2 nops after branches/jumps (Step 7)")
+                         "stall: only 2 nops after branches/jumps (Step 7).  "
+                         "none: no nops at all (Step 8, the finished pipeline)")
     args = ap.parse_args()
 
     pipe = args.core == "pipe"
+    pad = None if args.pad == "none" else args.pad
     vvp = os.path.join(SIM, "trace_pipe.vvp") if pipe else TRACE_VVP
     build(args.rtl_dir, "core_pipe_trace_tb.sv" if pipe else "core_trace_tb.sv", vvp)
     jobs = []
@@ -69,17 +71,17 @@ def main():
         hex_path = os.path.join(WORK, name + ".hex")
         with open(src) as f:
             text = f.read()
-        write_hex(assemble(pad_program(text, args.pad if pipe else None)), hex_path)
+        write_hex(assemble(pad_program(text, pad if pipe else None)), hex_path)
         jobs.append((name, hex_path, None))
     for seed in range(args.start, args.start + args.seeds):
-        asm = generate(seed, args.instr, pad=args.pad if pipe else None)
+        asm = generate(seed, args.instr, pad=pad if pipe else None)
         hex_path = os.path.join(WORK, f"rand_{seed}.hex")
         write_hex(assemble(asm), hex_path)
         jobs.append((f"rand_{seed}", hex_path, asm))
 
     failed = 0
     for name, hex_path, asm in jobs:
-        err = check_program(name, hex_path, vvp, ignore_nops=pipe)
+        err = check_program(name, hex_path, vvp, ignore_nops=pipe and pad is not None)
         if err:
             failed += 1
             print(f"FAIL {name}: {err}")

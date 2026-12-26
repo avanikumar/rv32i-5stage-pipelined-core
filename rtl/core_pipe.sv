@@ -1,10 +1,11 @@
 // 5-stage pipelined RV32I core: IF, ID, EX, MEM, WB.
 //
-// STEP 7 STATUS: data forwarding + load-use stall.  There is still NO flush, so a program
-// is only correct if every branch or jump is followed by 2 nops (they are fetched before the
-// branch resolves; fixed by a flush in Step 8).
-// Back-to-back dependencies work with no nops, including an instruction that uses the result
-// of the load right before it (the pipeline waits one cycle).
+// STEP 8 STATUS: complete hazard handling.
+//   * data hazards: forwarding from EX/MEM and MEM/WB, register-file bypass in ID
+//   * load-use hazard: one-cycle stall
+//   * control hazards: branches and jumps resolve in EX; when one redirects the PC, the two
+//     younger instructions already fetched (in IF and ID) are flushed into bubbles
+// Any RV32I program (within the memory limits) runs with no nops inserted by the programmer.
 module core_pipe (input clk, rst);
     // ------------------------------------------------------------------ IF
     reg  [31:0] pc;
@@ -81,7 +82,9 @@ module core_pipe (input clk, rst);
     // Forwarding: take the newest value of rs1/rs2 from the EX/MEM register (an instruction
     // one ahead) or the MEM/WB register (two ahead) instead of the stale register-file read.
     // Loads are not forwarded from MEM (their data is not ready): the stall above covers that.
-    wire [31:0] m_fwd = m_link ? m_pc4 : m_y;
+    // (A jal/jalr result never needs forwarding from MEM: the instructions behind it are flushed,
+    //  so the first instruction that can read the link register is already past EX/MEM.)
+    wire [31:0] m_fwd = m_y;
     wire fwd_m1 = m_reg_write && !m_mem_to_reg && m_rd != 5'd0 && m_rd == ex_rs1;
     wire fwd_m2 = m_reg_write && !m_mem_to_reg && m_rd != 5'd0 && m_rd == ex_rs2;
     wire fwd_w1 = w_reg_write && w_rd != 5'd0 && w_rd == ex_rs1;
@@ -109,6 +112,10 @@ module core_pipe (input clk, rst);
 
     wire        ex_redirect = ex_jal | ex_jalr | (ex_branch & ex_take);
     wire [31:0] ex_target   = ex_jalr ? (ex_y & 32'hFFFFFFFE) : (ex_pc + ex_imm);
+
+    // Control hazard: a taken branch or a jump resolves in EX, so the two instructions behind
+    // it (one in ID, one being fetched) are on the wrong path and must be thrown away.
+    wire        flush       = ex_redirect;
 
     // ------------------------------------------------------------------ MEM
     wire [31:0] word = dmem[m_y[11:2]];
@@ -161,11 +168,12 @@ module core_pipe (input clk, rst);
             if (!stall) begin
                 pc       <= ex_redirect ? ex_target : pc + 32'd4;
                 id_pc    <= pc;
-                id_instr <= if_instr;
-                id_valid <= 1'b1;
+                id_instr <= flush ? 32'h00000013 : if_instr;
+                id_valid <= !flush;
             end
-            // ID -> EX   (a stall sends a bubble: an instruction that does nothing and never retires)
-            if (stall) begin
+            // ID -> EX   (a stall or a flush sends a bubble: an instruction that does nothing
+            //             and never retires)
+            if (stall || flush) begin
                 ex_instr <= 32'h00000013; ex_valid <= 1'b0; ex_rd <= 5'd0;
                 ex_reg_write <= 1'b0; ex_mem_write <= 1'b0; ex_mem_to_reg <= 1'b0;
                 ex_branch <= 1'b0; ex_jal <= 1'b0; ex_jalr <= 1'b0;

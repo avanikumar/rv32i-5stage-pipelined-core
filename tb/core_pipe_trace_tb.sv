@@ -36,7 +36,7 @@ module core_pipe_trace_tb;
                 $finish;
             end
         end
-        if (cycles > 20000) begin
+        if (cycles > 60000) begin
             $display("TIMEOUT: program did not reach the end loop");
             $fclose(fd);
             $finish;

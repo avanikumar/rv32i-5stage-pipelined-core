@@ -92,3 +92,12 @@ jobs:
 
       - name: Stall bug-injection check
         run: bash scripts/break_stall.sh
+ 
+      - name: Pipelined core, no nops
+        run: python scripts/run_random.py --core pipe --pad none --seeds 200
+
+      - name: Bare-metal C tests on the pipeline
+        run: python scripts/run_c_tests.py --core pipe
+
+      - name: Flush bug-injection check
+        run: bash scripts/break_flush.sh
