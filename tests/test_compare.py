@@ -40,3 +40,10 @@ def test_generator_is_deterministic_and_assembles():
     assert generate(7) != generate(8)
     for seed in range(1, 30):
         assert len(assemble(generate(seed))) > 60
+
+def test_ignore_nops_filters_wrong_path_bubbles(tmp_path):
+    nop = "00000008 00000013 00 00000000 00000000 00000000\n"
+    a = write(tmp_path / "a", L1 + L2)
+    b = write(tmp_path / "b", L1 + nop + L2)
+    assert compare(a, b) is not None
+    assert compare(a, b, ignore_nops=True) is None

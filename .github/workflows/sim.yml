@@ -74,3 +74,9 @@ jobs:
 
       - name: C test bug-injection check
         run: bash scripts/break_c.sh
+      
+      - name: Pipelined core regression
+        run: python scripts/run_random.py --core pipe --seeds 200
+
+      - name: Pipeline bug-injection check
+        run: bash scripts/break_pipe.sh

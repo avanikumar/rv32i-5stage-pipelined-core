@@ -5,11 +5,20 @@ import sys
 NAMES = ["pc", "instr", "rd", "wdata", "saddr", "sdata"]
 
 
-def compare(ref_path, dut_path):
-    with open(ref_path) as f:
-        ref = [l.split() for l in f if l.strip()]
-    with open(dut_path) as f:
-        dut = [l.split() for l in f if l.strip()]
+NOP = "00000013"
+
+
+def load(path, ignore_nops):
+    with open(path) as f:
+        rows = [l.split() for l in f if l.strip()]
+    if ignore_nops:                      # the pipeline may run wrong-path nops; they change nothing
+        rows = [r for r in rows if r[1] != NOP]
+    return rows
+
+
+def compare(ref_path, dut_path, ignore_nops=False):
+    ref = load(ref_path, ignore_nops)
+    dut = load(dut_path, ignore_nops)
     for n, (r, d) in enumerate(zip(ref, dut), start=1):
         if r != d:
             diffs = [f"{NAMES[k]}: model={r[k]} rtl={d[k]}" for k in range(6) if r[k] != d[k]]
@@ -20,10 +29,11 @@ def compare(ref_path, dut_path):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 3:
-        print("usage: compare_trace.py model.trace rtl.trace")
+    args = [a for a in sys.argv[1:] if a != "--ignore-nops"]
+    if len(args) != 2:
+        print("usage: compare_trace.py model.trace rtl.trace [--ignore-nops]")
         sys.exit(2)
-    err = compare(sys.argv[1], sys.argv[2])
+    err = compare(args[0], args[1], ignore_nops="--ignore-nops" in sys.argv)
     if err:
         print("FAIL:", err)
         sys.exit(1)
