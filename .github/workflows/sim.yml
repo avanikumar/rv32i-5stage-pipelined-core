@@ -80,3 +80,9 @@ jobs:
 
       - name: Pipeline bug-injection check
         run: bash scripts/break_pipe.sh
+      
+      - name: Pipelined core with forwarding
+        run: python scripts/run_random.py --core pipe --pad fwd --seeds 200
+
+      - name: Forwarding bug-injection check
+        run: bash scripts/break_fwd.sh

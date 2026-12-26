@@ -29,13 +29,43 @@ def space_out(asm, nops=3):
     return "\n".join(out) + "\n"
 
 
-def generate(seed, n_instr=60, spaced=False):
+def pad_for_forwarding(asm):
+    """Padding for a pipeline WITH forwarding but without stalls or flushes (Steps 6): one nop
+    after every load (load-use hazard) and two nops after every branch or jump."""
+    out = []
+    for raw in asm.splitlines():
+        line = re.split(r"#|//", raw)[0].strip()
+        while ":" in line:
+            label, line = line.split(":", 1)
+            out.append(label.strip() + ":")
+            line = line.strip()
+        if line:
+            out.append(line)
+            mn = line.split()[0]
+            if mn in ("lb", "lbu", "lh", "lhu", "lw"):
+                out.append("nop")
+            elif mn in BR_OPS or mn in ("jal", "jalr"):
+                out.extend(["nop", "nop"])
+    return "\n".join(out) + "\n"
+
+
+def pad_program(asm, pad):
+    """pad: None (no padding), 'full' (3 nops after everything, Step 5) or 'fwd' (Step 6)."""
+    if pad == "full":
+        return space_out(asm)
+    if pad == "fwd":
+        return pad_for_forwarding(asm)
+    return asm
+
+
+def generate(seed, n_instr=60, pad=None):
     rnd = random.Random(seed)
-    dest = lambda: f"x{rnd.randint(1, 15)}"            # x16..x31 are reserved
+    # x16..x31 are reserved.  Writes to x0 happen now and then: they must never change anything.
+    dest = lambda: "x0" if rnd.random() < 0.05 else f"x{rnd.randint(1, 15)}"
     src = lambda: f"x{rnd.randint(0, 15)}"
     # Spaced programs run on a pipeline without forwarding: a taken jump skips its spacing nops,
     # so nothing may read a link register soon after.  Use registers nobody reads.
-    link = (lambda: f"x{rnd.randint(16, 28)}") if spaced else dest
+    link = (lambda: f"x{rnd.randint(16, 28)}") if pad == "full" else dest
     lines = []
     for r in range(1, 16):                              # random starting values
         lines.append(f"lui x{r}, {rnd.randint(0, 0xFFFFF):#x}")
@@ -73,15 +103,15 @@ def generate(seed, n_instr=60, spaced=False):
                 text = f"{rnd.choice(BR_OPS)} {src()}, {src()}, L{label_id}"
             else:
                 text = f"jal {link()}, L{label_id}"
-        else:                                           # jalr: land 12 bytes after the auipc
-            jr_off = rnd.choice([48, 49] if spaced else [12, 13])   # odd: bit 0 of the target must be cleared
+        else:                                           # jalr: land just after the addi below
+            jr_off = rnd.choice({"full": [48, 49], "fwd": [20, 21]}.get(pad, [12, 13]))   # odd: bit 0 must be cleared
             text = f"auipc x30, 0\njalr {link()}, x30, {jr_off}\naddi x29, x29, 1"
         items.append(label_here + text)
     tail = "".join(f"L{l}:\n" for l in sorted(sum((v for v in pending.values()), [])))
     lines.extend(items)
     lines.append(tail + "end: jal x0, end")
     asm = "\n".join(lines) + "\n"
-    return space_out(asm) if spaced else asm
+    return pad_program(asm, pad)
 
 
 if __name__ == "__main__":

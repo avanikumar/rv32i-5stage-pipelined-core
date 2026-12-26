@@ -20,10 +20,10 @@ run() {   # $1 = name, $2 = sed expression applied to a COPY of core_pipe.sv
 }
 
 run "A branch target is pc+4         " "s/: (ex_pc + ex_imm);/: (ex_pc + 32'd4);/"
-run "B store data from rs1           " "s/m_rs2v <= ex_rd2;/m_rs2v <= ex_rd1;/"
+run "B store data from rs1           " "s/m_rs2v <= ex_rs2v;/m_rs2v <= ex_rs1v;/"
 run "C lb loses sign extension       " "s/{{24{ld_b\[7\]}},[[:space:]]*ld_b}/{24'd0, ld_b}/"
 run "D loads not written back        " "s/m_link ? m_pc4 : (m_mem_to_reg ? m_rdata : m_y)/m_link ? m_pc4 : m_y/"
-run "E bltu compares signed          " "s/3'b110: ex_take = (ex_rd1 <  ex_rd2);/3'b110: ex_take = (\$signed(ex_rd1) <  \$signed(ex_rd2));/"
+run "E bltu compares signed          " "s/3'b110: ex_take = (ex_rs1v <  ex_rs2v);/3'b110: ex_take = (\$signed(ex_rs1v) <  \$signed(ex_rs2v));/"
 run "F link address is pc+8          " "s/m_pc4 <= ex_pc + 32'd4;/m_pc4 <= ex_pc + 32'd8;/"
 
 if [ $bad -eq 0 ]; then echo "ALL BUGS CAUGHT"; else echo "SOME BUGS NOT CAUGHT"; exit 1; fi

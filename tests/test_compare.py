@@ -47,3 +47,9 @@ def test_ignore_nops_filters_wrong_path_bubbles(tmp_path):
     b = write(tmp_path / "b", L1 + nop + L2)
     assert compare(a, b) is not None
     assert compare(a, b, ignore_nops=True) is None
+
+def test_forwarding_padding_only_after_loads_and_jumps():
+    from gen_random import pad_for_forwarding
+    out = pad_for_forwarding("add x1, x2, x3\nlw x4, 0(x0)\nbeq x1, x4, L\nL: jal x0, L\n").split()
+    assert out.count("nop") == 1 + 2 + 2
+    assert out[:4] == ["add", "x1,", "x2,", "x3"]            # no nops after the add

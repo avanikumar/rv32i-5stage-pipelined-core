@@ -13,7 +13,7 @@ ROOT = os.path.abspath(os.path.join(HERE, ".."))
 sys.path.insert(0, HERE)
 from assemble import assemble          # noqa: E402
 from compare_trace import compare      # noqa: E402
-from gen_random import generate, space_out   # noqa: E402
+from gen_random import generate, pad_program   # noqa: E402
 
 SIM = os.path.join(ROOT, "sim")
 WORK = os.path.join(SIM, "regress")
@@ -53,7 +53,10 @@ def main():
     ap.add_argument("--instr", type=int, default=60, help="instructions per random program")
     ap.add_argument("--rtl-dir", default=os.path.join(ROOT, "rtl"), help="folder with the RTL to test")
     ap.add_argument("--core", choices=["single", "pipe"], default="single",
-                    help="single: core.sv   pipe: core_pipe.sv (programs are spaced with nops)")
+                    help="single: core.sv   pipe: core_pipe.sv (programs are padded with nops)")
+    ap.add_argument("--pad", choices=["full", "fwd"], default="full",
+                    help="pipe only. full: 3 nops after every instruction (Step 5).  "
+                         "fwd: only 1 nop after loads and 2 after branches/jumps (Step 6)")
     args = ap.parse_args()
 
     pipe = args.core == "pipe"
@@ -65,10 +68,10 @@ def main():
         hex_path = os.path.join(WORK, name + ".hex")
         with open(src) as f:
             text = f.read()
-        write_hex(assemble(space_out(text) if pipe else text), hex_path)
+        write_hex(assemble(pad_program(text, args.pad if pipe else None)), hex_path)
         jobs.append((name, hex_path, None))
     for seed in range(args.start, args.start + args.seeds):
-        asm = generate(seed, args.instr, spaced=pipe)
+        asm = generate(seed, args.instr, pad=args.pad if pipe else None)
         hex_path = os.path.join(WORK, f"rand_{seed}.hex")
         write_hex(assemble(asm), hex_path)
         jobs.append((f"rand_{seed}", hex_path, asm))

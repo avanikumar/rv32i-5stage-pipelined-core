@@ -1,11 +1,12 @@
 // 5-stage pipelined RV32I core: IF, ID, EX, MEM, WB.
 //
-// STEP 5 STATUS: pipeline registers only.  There is NO forwarding, NO stall and NO flush yet,
-// so a program is only correct if
-//   * a consumer is at least 4 instructions after the producer of a register it reads
-//     (3 nops in between), and
-//   * every branch or jump is followed by 2 nops (they are fetched before the branch resolves).
-// Steps 6 to 8 remove these restrictions one by one.
+// STEP 6 STATUS: data forwarding.  There is still NO stall and NO flush, so a program is
+// only correct if
+//   * an instruction that reads a register loaded by the instruction right before it has
+//     one nop in between (load-use hazard, fixed by a stall in Step 7), and
+//   * every branch or jump is followed by 2 nops (they are fetched before the branch resolves;
+//     fixed by a flush in Step 8).
+// Ordinary back-to-back dependencies (add then use) now work with no nops.
 module core_pipe (input clk, rst);
     // ------------------------------------------------------------------ IF
     reg  [31:0] pc;
@@ -23,6 +24,18 @@ module core_pipe (input clk, rst);
     // IF/ID register
     reg [31:0] id_pc, id_instr;
     reg        id_valid;
+
+    // (declared here so that every later stage can read them for forwarding)
+    // EX/MEM register
+    reg [31:0] m_pc, m_instr, m_y, m_rs2v, m_pc4;
+    reg [4:0]  m_rd;
+    reg [2:0]  m_f3;
+    reg        m_valid, m_reg_write, m_mem_write, m_mem_to_reg, m_link;
+
+    // MEM/WB register
+    reg [31:0] w_pc, w_instr, w_data, w_saddr, w_sdata;
+    reg [4:0]  w_rd;
+    reg        w_valid, w_reg_write;
 
     // ------------------------------------------------------------------ ID
     wire [4:0] id_rs1 = id_instr[19:15], id_rs2 = id_instr[24:20], id_rd = id_instr[11:7];
@@ -44,41 +57,51 @@ module core_pipe (input clk, rst);
     regfile rf (.clk(clk), .we(wb_we), .ra1(id_rs1), .ra2(id_rs2), .wa(wb_rd),
                 .wd(wb_data), .rd1(id_rd1), .rd2(id_rd2));
 
+    // Register-file bypass: a value being written back this cycle is seen by the instruction
+    // reading in ID (the register file itself only updates at the clock edge).
+    wire [31:0] id_a = (wb_we && wb_rd != 5'd0 && wb_rd == id_rs1) ? wb_data : id_rd1;
+    wire [31:0] id_b = (wb_we && wb_rd != 5'd0 && wb_rd == id_rs2) ? wb_data : id_rd2;
+
     // ID/EX register
     reg [31:0] ex_pc, ex_instr, ex_rd1, ex_rd2, ex_imm;
-    reg [4:0]  ex_rd;
+    reg [4:0]  ex_rd, ex_rs1, ex_rs2;
     reg [2:0]  ex_f3;
     reg [3:0]  ex_alu_op;
     reg        ex_valid, ex_reg_write, ex_alu_src, ex_mem_write, ex_mem_to_reg;
     reg        ex_branch, ex_jal, ex_jalr, ex_lui, ex_auipc;
 
     // ------------------------------------------------------------------ EX
+    // Forwarding: take the newest value of rs1/rs2 from the EX/MEM register (an instruction
+    // one ahead) or the MEM/WB register (two ahead) instead of the stale register-file read.
+    // Loads are NOT forwarded from MEM yet (their data is not ready): that is the load-use hazard.
+    wire [31:0] m_fwd = m_link ? m_pc4 : m_y;
+    wire fwd_m1 = m_reg_write && !m_mem_to_reg && m_rd != 5'd0 && m_rd == ex_rs1;
+    wire fwd_m2 = m_reg_write && !m_mem_to_reg && m_rd != 5'd0 && m_rd == ex_rs2;
+    wire fwd_w1 = w_reg_write && w_rd != 5'd0 && w_rd == ex_rs1;
+    wire fwd_w2 = w_reg_write && w_rd != 5'd0 && w_rd == ex_rs2;
+    wire [31:0] ex_rs1v = fwd_m1 ? m_fwd : (fwd_w1 ? w_data : ex_rd1);
+    wire [31:0] ex_rs2v = fwd_m2 ? m_fwd : (fwd_w2 ? w_data : ex_rd2);
+
     wire [31:0] ex_y;
-    wire [31:0] ex_a = ex_auipc ? ex_pc : (ex_lui ? 32'd0 : ex_rd1);
-    wire [31:0] ex_b = (ex_alu_src | ex_lui | ex_auipc) ? ex_imm : ex_rd2;
+    wire [31:0] ex_a = ex_auipc ? ex_pc : (ex_lui ? 32'd0 : ex_rs1v);
+    wire [31:0] ex_b = (ex_alu_src | ex_lui | ex_auipc) ? ex_imm : ex_rs2v;
     alu u_alu (.a(ex_a), .b(ex_b), .op(ex_alu_op), .y(ex_y), .zero());
 
     reg ex_take;
     always @(*) begin
         case (ex_f3)
-            3'b000: ex_take = (ex_rd1 == ex_rd2);
-            3'b001: ex_take = (ex_rd1 != ex_rd2);
-            3'b100: ex_take = ($signed(ex_rd1) <  $signed(ex_rd2));
-            3'b101: ex_take = ($signed(ex_rd1) >= $signed(ex_rd2));
-            3'b110: ex_take = (ex_rd1 <  ex_rd2);
-            3'b111: ex_take = (ex_rd1 >= ex_rd2);
+            3'b000: ex_take = (ex_rs1v == ex_rs2v);
+            3'b001: ex_take = (ex_rs1v != ex_rs2v);
+            3'b100: ex_take = ($signed(ex_rs1v) <  $signed(ex_rs2v));
+            3'b101: ex_take = ($signed(ex_rs1v) >= $signed(ex_rs2v));
+            3'b110: ex_take = (ex_rs1v <  ex_rs2v);
+            3'b111: ex_take = (ex_rs1v >= ex_rs2v);
             default: ex_take = 1'b0;
         endcase
     end
 
     wire        ex_redirect = ex_jal | ex_jalr | (ex_branch & ex_take);
     wire [31:0] ex_target   = ex_jalr ? (ex_y & 32'hFFFFFFFE) : (ex_pc + ex_imm);
-
-    // EX/MEM register
-    reg [31:0] m_pc, m_instr, m_y, m_rs2v, m_pc4;
-    reg [4:0]  m_rd;
-    reg [2:0]  m_f3;
-    reg        m_valid, m_reg_write, m_mem_write, m_mem_to_reg, m_link;
 
     // ------------------------------------------------------------------ MEM
     wire [31:0] word = dmem[m_y[11:2]];
@@ -107,11 +130,6 @@ module core_pipe (input clk, rst);
 
     wire [31:0] m_result = m_link ? m_pc4 : (m_mem_to_reg ? m_rdata : m_y);
 
-    // MEM/WB register
-    reg [31:0] w_pc, w_instr, w_data, w_saddr, w_sdata;
-    reg [4:0]  w_rd;
-    reg        w_valid, w_reg_write;
-
     // ------------------------------------------------------------------ WB
     assign wb_we   = w_reg_write;
     assign wb_rd   = w_rd;
@@ -123,7 +141,7 @@ module core_pipe (input clk, rst);
             pc <= 32'd0;
             id_pc <= 32'd0; id_instr <= 32'd0; id_valid <= 1'b0;
             ex_pc <= 32'd0; ex_instr <= 32'd0; ex_rd1 <= 32'd0; ex_rd2 <= 32'd0; ex_imm <= 32'd0;
-            ex_rd <= 5'd0; ex_f3 <= 3'd0; ex_alu_op <= 4'd0; ex_valid <= 1'b0;
+            ex_rd <= 5'd0; ex_rs1 <= 5'd0; ex_rs2 <= 5'd0; ex_f3 <= 3'd0; ex_alu_op <= 4'd0; ex_valid <= 1'b0;
             ex_reg_write <= 1'b0; ex_alu_src <= 1'b0; ex_mem_write <= 1'b0; ex_mem_to_reg <= 1'b0;
             ex_branch <= 1'b0; ex_jal <= 1'b0; ex_jalr <= 1'b0; ex_lui <= 1'b0; ex_auipc <= 1'b0;
             m_pc <= 32'd0; m_instr <= 32'd0; m_y <= 32'd0; m_rs2v <= 32'd0; m_pc4 <= 32'd0;
@@ -139,15 +157,15 @@ module core_pipe (input clk, rst);
             id_valid <= 1'b1;
             // ID -> EX
             ex_pc <= id_pc; ex_instr <= id_instr; ex_valid <= id_valid;
-            ex_rd1 <= id_rd1; ex_rd2 <= id_rd2; ex_imm <= id_imm;
-            ex_rd <= id_rd; ex_f3 <= id_f3; ex_alu_op <= c_alu_op;
+            ex_rd1 <= id_a; ex_rd2 <= id_b; ex_imm <= id_imm;
+            ex_rd <= id_rd; ex_rs1 <= id_rs1; ex_rs2 <= id_rs2; ex_f3 <= id_f3; ex_alu_op <= c_alu_op;
             ex_reg_write <= c_reg_write; ex_alu_src <= c_alu_src;
             ex_mem_write <= c_mem_write; ex_mem_to_reg <= c_mem_to_reg;
             ex_branch <= c_branch; ex_jal <= c_jal; ex_jalr <= c_jalr;
             ex_lui <= c_lui; ex_auipc <= c_auipc;
             // EX -> MEM
             m_pc <= ex_pc; m_instr <= ex_instr; m_valid <= ex_valid;
-            m_y <= ex_y; m_rs2v <= ex_rd2; m_pc4 <= ex_pc + 32'd4;
+            m_y <= ex_y; m_rs2v <= ex_rs2v; m_pc4 <= ex_pc + 32'd4;
             m_rd <= ex_rd; m_f3 <= ex_f3;
             m_reg_write <= ex_reg_write; m_mem_write <= ex_mem_write;
             m_mem_to_reg <= ex_mem_to_reg; m_link <= ex_jal | ex_jalr;
