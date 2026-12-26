@@ -86,3 +86,9 @@ jobs:
 
       - name: Forwarding bug-injection check
         run: bash scripts/break_fwd.sh
+      
+      - name: Pipelined core with load-use stall
+        run: python scripts/run_random.py --core pipe --pad stall --seeds 200
+
+      - name: Stall bug-injection check
+        run: bash scripts/break_stall.sh

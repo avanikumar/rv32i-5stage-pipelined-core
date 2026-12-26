@@ -29,9 +29,9 @@ def space_out(asm, nops=3):
     return "\n".join(out) + "\n"
 
 
-def pad_for_forwarding(asm):
-    """Padding for a pipeline WITH forwarding but without stalls or flushes (Steps 6): one nop
-    after every load (load-use hazard) and two nops after every branch or jump."""
+def pad_for_forwarding(asm, load_nop=True):
+    """Padding for a pipeline WITH forwarding but without a flush: two nops after every branch
+    or jump.  load_nop=True (Step 6, no stall yet) also puts one nop after every load."""
     out = []
     for raw in asm.splitlines():
         line = re.split(r"#|//", raw)[0].strip()
@@ -42,7 +42,7 @@ def pad_for_forwarding(asm):
         if line:
             out.append(line)
             mn = line.split()[0]
-            if mn in ("lb", "lbu", "lh", "lhu", "lw"):
+            if load_nop and mn in ("lb", "lbu", "lh", "lhu", "lw"):
                 out.append("nop")
             elif mn in BR_OPS or mn in ("jal", "jalr"):
                 out.extend(["nop", "nop"])
@@ -50,11 +50,14 @@ def pad_for_forwarding(asm):
 
 
 def pad_program(asm, pad):
-    """pad: None (no padding), 'full' (3 nops after everything, Step 5) or 'fwd' (Step 6)."""
+    """pad: None (no padding), 'full' (3 nops after everything, Step 5), 'fwd' (Step 6) or
+    'stall' (Step 7: only the 2 nops after branches and jumps)."""
     if pad == "full":
         return space_out(asm)
     if pad == "fwd":
         return pad_for_forwarding(asm)
+    if pad == "stall":
+        return pad_for_forwarding(asm, load_nop=False)
     return asm
 
 
@@ -104,7 +107,7 @@ def generate(seed, n_instr=60, pad=None):
             else:
                 text = f"jal {link()}, L{label_id}"
         else:                                           # jalr: land just after the addi below
-            jr_off = rnd.choice({"full": [48, 49], "fwd": [20, 21]}.get(pad, [12, 13]))   # odd: bit 0 must be cleared
+            jr_off = rnd.choice({"full": [48, 49], "fwd": [20, 21], "stall": [20, 21]}.get(pad, [12, 13]))   # odd: bit 0 must be cleared
             text = f"auipc x30, 0\njalr {link()}, x30, {jr_off}\naddi x29, x29, 1"
         items.append(label_here + text)
     tail = "".join(f"L{l}:\n" for l in sorted(sum((v for v in pending.values()), [])))

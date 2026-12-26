@@ -1,12 +1,10 @@
 // 5-stage pipelined RV32I core: IF, ID, EX, MEM, WB.
 //
-// STEP 6 STATUS: data forwarding.  There is still NO stall and NO flush, so a program is
-// only correct if
-//   * an instruction that reads a register loaded by the instruction right before it has
-//     one nop in between (load-use hazard, fixed by a stall in Step 7), and
-//   * every branch or jump is followed by 2 nops (they are fetched before the branch resolves;
-//     fixed by a flush in Step 8).
-// Ordinary back-to-back dependencies (add then use) now work with no nops.
+// STEP 7 STATUS: data forwarding + load-use stall.  There is still NO flush, so a program
+// is only correct if every branch or jump is followed by 2 nops (they are fetched before the
+// branch resolves; fixed by a flush in Step 8).
+// Back-to-back dependencies work with no nops, including an instruction that uses the result
+// of the load right before it (the pipeline waits one cycle).
 module core_pipe (input clk, rst);
     // ------------------------------------------------------------------ IF
     reg  [31:0] pc;
@@ -70,10 +68,19 @@ module core_pipe (input clk, rst);
     reg        ex_valid, ex_reg_write, ex_alu_src, ex_mem_write, ex_mem_to_reg;
     reg        ex_branch, ex_jal, ex_jalr, ex_lui, ex_auipc;
 
+    // Load-use hazard: a load in EX has no data yet, so an instruction in ID that needs its
+    // result must wait one cycle.  Then the load is in MEM/WB and the data is forwarded.
+    wire id_uses_rs1 = !(id_instr[6:0] == 7'b0110111 || id_instr[6:0] == 7'b0010111 ||
+                         id_instr[6:0] == 7'b1101111);                      // lui, auipc, jal
+    wire id_uses_rs2 =   id_instr[6:0] == 7'b0110011 || id_instr[6:0] == 7'b1100011 ||
+                         id_instr[6:0] == 7'b0100011;                       // R-type, branch, store
+    wire stall = ex_mem_to_reg && ex_rd != 5'd0 &&
+                 ((id_uses_rs1 && ex_rd == id_rs1) || (id_uses_rs2 && ex_rd == id_rs2));
+
     // ------------------------------------------------------------------ EX
     // Forwarding: take the newest value of rs1/rs2 from the EX/MEM register (an instruction
     // one ahead) or the MEM/WB register (two ahead) instead of the stale register-file read.
-    // Loads are NOT forwarded from MEM yet (their data is not ready): that is the load-use hazard.
+    // Loads are not forwarded from MEM (their data is not ready): the stall above covers that.
     wire [31:0] m_fwd = m_link ? m_pc4 : m_y;
     wire fwd_m1 = m_reg_write && !m_mem_to_reg && m_rd != 5'd0 && m_rd == ex_rs1;
     wire fwd_m2 = m_reg_write && !m_mem_to_reg && m_rd != 5'd0 && m_rd == ex_rs2;
@@ -150,19 +157,28 @@ module core_pipe (input clk, rst);
             w_pc <= 32'd0; w_instr <= 32'd0; w_data <= 32'd0; w_saddr <= 32'd0; w_sdata <= 32'd0;
             w_rd <= 5'd0; w_valid <= 1'b0; w_reg_write <= 1'b0;
         end else begin
-            // IF -> ID
-            pc       <= ex_redirect ? ex_target : pc + 32'd4;
-            id_pc    <= pc;
-            id_instr <= if_instr;
-            id_valid <= 1'b1;
-            // ID -> EX
-            ex_pc <= id_pc; ex_instr <= id_instr; ex_valid <= id_valid;
-            ex_rd1 <= id_a; ex_rd2 <= id_b; ex_imm <= id_imm;
-            ex_rd <= id_rd; ex_rs1 <= id_rs1; ex_rs2 <= id_rs2; ex_f3 <= id_f3; ex_alu_op <= c_alu_op;
-            ex_reg_write <= c_reg_write; ex_alu_src <= c_alu_src;
-            ex_mem_write <= c_mem_write; ex_mem_to_reg <= c_mem_to_reg;
-            ex_branch <= c_branch; ex_jal <= c_jal; ex_jalr <= c_jalr;
-            ex_lui <= c_lui; ex_auipc <= c_auipc;
+            // IF -> ID   (frozen while stalled)
+            if (!stall) begin
+                pc       <= ex_redirect ? ex_target : pc + 32'd4;
+                id_pc    <= pc;
+                id_instr <= if_instr;
+                id_valid <= 1'b1;
+            end
+            // ID -> EX   (a stall sends a bubble: an instruction that does nothing and never retires)
+            if (stall) begin
+                ex_instr <= 32'h00000013; ex_valid <= 1'b0; ex_rd <= 5'd0;
+                ex_reg_write <= 1'b0; ex_mem_write <= 1'b0; ex_mem_to_reg <= 1'b0;
+                ex_branch <= 1'b0; ex_jal <= 1'b0; ex_jalr <= 1'b0;
+                ex_lui <= 1'b0; ex_auipc <= 1'b0;
+            end else begin
+                ex_pc <= id_pc; ex_instr <= id_instr; ex_valid <= id_valid;
+                ex_rd1 <= id_a; ex_rd2 <= id_b; ex_imm <= id_imm;
+                ex_rd <= id_rd; ex_rs1 <= id_rs1; ex_rs2 <= id_rs2; ex_f3 <= id_f3; ex_alu_op <= c_alu_op;
+                ex_reg_write <= c_reg_write; ex_alu_src <= c_alu_src;
+                ex_mem_write <= c_mem_write; ex_mem_to_reg <= c_mem_to_reg;
+                ex_branch <= c_branch; ex_jal <= c_jal; ex_jalr <= c_jalr;
+                ex_lui <= c_lui; ex_auipc <= c_auipc;
+            end
             // EX -> MEM
             m_pc <= ex_pc; m_instr <= ex_instr; m_valid <= ex_valid;
             m_y <= ex_y; m_rs2v <= ex_rs2v; m_pc4 <= ex_pc + 32'd4;

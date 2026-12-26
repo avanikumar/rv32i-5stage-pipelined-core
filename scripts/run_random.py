@@ -54,9 +54,10 @@ def main():
     ap.add_argument("--rtl-dir", default=os.path.join(ROOT, "rtl"), help="folder with the RTL to test")
     ap.add_argument("--core", choices=["single", "pipe"], default="single",
                     help="single: core.sv   pipe: core_pipe.sv (programs are padded with nops)")
-    ap.add_argument("--pad", choices=["full", "fwd"], default="full",
+    ap.add_argument("--pad", choices=["full", "fwd", "stall"], default="full",
                     help="pipe only. full: 3 nops after every instruction (Step 5).  "
-                         "fwd: only 1 nop after loads and 2 after branches/jumps (Step 6)")
+                         "fwd: only 1 nop after loads and 2 after branches/jumps (Step 6).  "
+                         "stall: only 2 nops after branches/jumps (Step 7)")
     args = ap.parse_args()
 
     pipe = args.core == "pipe"
