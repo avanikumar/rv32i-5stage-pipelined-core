@@ -128,10 +128,6 @@ bash scripts/break_flush.sh                                  # fault injection (
 
 Run `riscv-arch-test` and a Spike co-simulation, add branch prediction, synthesise for an FPGA.
 
-## Author
-
-Avani Kumar, B.Tech in Electronics and Communication Engineering, Gujarat Technological University.
-
 ## License
 
 MIT
