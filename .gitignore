@@ -1,3 +1,5 @@
 sim/
 __pycache__/
 *.pyc
+patch*.py
+coverage.dat

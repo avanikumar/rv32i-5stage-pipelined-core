@@ -9,7 +9,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Install tools
-        run: sudo apt-get update && sudo apt-get install -y iverilog gcc-riscv64-unknown-elf
+      run: sudo apt-get update && sudo apt-get install -y iverilog gcc-riscv64-unknown-elf verilator make g++
 
       - uses: actions/setup-python@v5
         with:
@@ -101,3 +101,9 @@ jobs:
 
       - name: Flush bug-injection check
         run: bash scripts/break_flush.sh
+      
+      - name: Verilator regression with coverage and cycle-count check
+        run: python scripts/run_verilator.py --seeds 200
+
+      - name: Cycle-count bug-injection check
+        run: bash scripts/break_perf.sh

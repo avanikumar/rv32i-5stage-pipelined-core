@@ -112,6 +112,7 @@ def generate(seed, n_instr=60, pad=None):
         items.append(label_here + text)
     tail = "".join(f"L{l}:\n" for l in sorted(sum((v for v in pending.values()), [])))
     lines.extend(items)
+    lines.append("addi x29, x29, 1")                   # a branch to the end must skip at least one instruction
     lines.append(tail + "end: jal x0, end")
     asm = "\n".join(lines) + "\n"
     return pad_program(asm, pad)
