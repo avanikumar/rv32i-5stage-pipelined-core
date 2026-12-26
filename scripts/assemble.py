@@ -17,7 +17,9 @@ R_TYPE = {"add": (0x00, 0), "sub": (0x20, 0), "sll": (0x00, 1), "slt": (0x00, 2)
 I_ALU = {"addi": 0, "slti": 2, "sltiu": 3, "xori": 4, "ori": 6, "andi": 7}
 SHIFT_I = {"slli": (0x00, 1), "srli": (0x00, 5), "srai": (0x20, 5)}
 BRANCH = {"beq": 0, "bne": 1, "blt": 4, "bge": 5, "bltu": 6, "bgeu": 7}
-
+LOADS = {"lb": 0, "lh": 1, "lw": 2, "lbu": 4, "lhu": 5}
+STORES = {"sb": 0, "sh": 1, "sw": 2}
+SYSTEM = {"ecall": 0x00000073, "ebreak": 0x00100073, "fence": 0x0FF0000F}
 
 def reg(tok):
     tok = tok.strip().lower()
@@ -97,14 +99,16 @@ def encode(mn, ops, pc, labels):
         f7, f3 = SHIFT_I[mn]
         sh = check(num(ops[2]), 0, 31, "shift amount")
         return enc_i((f7 << 5) | sh, reg(ops[1]), f3, reg(ops[0]), 0b0010011)
-    if mn == "lw":
+    if mn in LOADS:
         m = mem.match(ops[1].replace(" ", ""))
         imm = check(num(m.group(1)), -2048, 2047, "offset")
-        return enc_i(imm, reg(m.group(2)), 2, reg(ops[0]), 0b0000011)
-    if mn == "sw":
+        return enc_i(imm, reg(m.group(2)), LOADS[mn], reg(ops[0]), 0b0000011)
+    if mn in STORES:
         m = mem.match(ops[1].replace(" ", ""))
         imm = check(num(m.group(1)), -2048, 2047, "offset")
-        return enc_s(imm, reg(ops[0]), reg(m.group(2)), 2, 0b0100011)
+        return enc_s(imm, reg(ops[0]), reg(m.group(2)), STORES[mn], 0b0100011)
+    if mn in SYSTEM:
+        return SYSTEM[mn]
     if mn in BRANCH:
         off = target(ops[2], labels, pc)
         check(off, -4096, 4094, "branch offset")

@@ -42,7 +42,7 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Assembler tests
+      - name: Assembler and simulator tests
         run: |
           pip install pytest
           python -m pytest tests -v
@@ -52,3 +52,13 @@ jobs:
           python scripts/assemble.py tests/prog1.s -o sim/prog1_from_asm.hex
           vvp sim/core.vvp +hex=sim/prog1_from_asm.hex | tee sim/core_asm.txt
           grep -q "ALL TESTS PASSED" sim/core_asm.txt
+
+      - name: Load/store test
+        run: |
+          python scripts/assemble.py tests/prog2.s -o sim/prog2.hex
+          iverilog -g2012 -o sim/ldst.vvp rtl/*.sv tb/core_ldst_tb.sv
+          vvp sim/ldst.vvp +hex=sim/prog2.hex | tee sim/ldst.txt
+          grep -q "ALL TESTS PASSED" sim/ldst.txt
+
+      - name: Load/store mutation check
+        run: bash scripts/break_ldst.sh

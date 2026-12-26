@@ -42,8 +42,30 @@ module core (input clk, rst);
         endcase
     end
 
-    wire [31:0] mem_rdata = dmem[alu_y[11:2]];
-    always @(posedge clk) if (mem_write) dmem[alu_y[11:2]] <= rd2;
+    // ---- data memory: word, halfword and byte access (aligned addresses) ----
+    wire [31:0] word   = dmem[alu_y[11:2]];
+    wire [7:0]  ld_b   = word[{alu_y[1:0], 3'b000} +: 8];
+    wire [15:0] ld_h   = word[{alu_y[1],   4'b0000} +: 16];
+    reg  [31:0] mem_rdata;
+    always @(*) begin
+        case (funct3)
+            3'b000:  mem_rdata = {{24{ld_b[7]}},  ld_b};   // lb
+            3'b001:  mem_rdata = {{16{ld_h[15]}}, ld_h};   // lh
+            3'b100:  mem_rdata = {24'd0, ld_b};            // lbu
+            3'b101:  mem_rdata = {16'd0, ld_h};            // lhu
+            default: mem_rdata = word;                     // lw
+        endcase
+    end
+
+    always @(posedge clk) begin
+        if (mem_write) begin
+            case (funct3)
+                3'b000:  dmem[alu_y[11:2]][{alu_y[1:0], 3'b000} +: 8]  <= rd2[7:0];   // sb
+                3'b001:  dmem[alu_y[11:2]][{alu_y[1],   4'b0000} +: 16] <= rd2[15:0]; // sh
+                default: dmem[alu_y[11:2]] <= rd2;                                    // sw
+            endcase
+        end
+    end
 
     assign wb_data = (jal | jalr) ? pc + 32'd4 : (mem_to_reg ? mem_rdata : alu_y);
 
