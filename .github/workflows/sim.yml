@@ -62,3 +62,10 @@ jobs:
 
       - name: Load/store mutation check
         run: bash scripts/break_ldst.sh
+            - name: Bare-metal C tests
+        run: |
+          sudo apt-get install -y gcc-riscv64-unknown-elf
+          python scripts/run_c_tests.py
+
+      - name: C test bug-injection check
+        run: bash scripts/break_c.sh
